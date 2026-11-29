@@ -45,3 +45,67 @@ test("renders the editor and draws offline", async ({ page }) => {
   // Fonts and assets must not be fetched from a CDN.
   expect(externalRequests).toEqual([]);
 });
+
+test("number-row shortcuts work on non-QWERTY layouts", async ({ page }) => {
+  await page.goto("/");
+
+  const rectangle = page.getByRole("radio", { name: /^Rectangle/ });
+  await expect(rectangle).toBeVisible();
+  await expect(rectangle).not.toBeChecked();
+
+  // Excalidraw's default host attaches its keydown handler to the editor
+  // container, so dispatch where a focused key press would land.
+  const container = page.locator(".excalidraw-container");
+  await container.focus();
+
+  // AZERTY: the unshifted 2 key reports key "é" with code "Digit2".
+  await container.evaluate((element) => {
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "é",
+        code: "Digit2",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(rectangle).toBeChecked();
+
+  // Shift+digit is Excalidraw's zoom-to-fit shortcut; leave it alone.
+  await container.evaluate((element) => {
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "2",
+        code: "Digit2",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(rectangle).toBeChecked();
+
+  // Editable fields keep the layout's character so text can still be typed.
+  const typedKey = await page.evaluate(() => {
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    let seen;
+    const capture = (event) => {
+      seen = event.key;
+    };
+    window.addEventListener("keydown", capture, true);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "é",
+        code: "Digit2",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    window.removeEventListener("keydown", capture, true);
+    input.remove();
+    return seen;
+  });
+  expect(typedKey).toBe("é");
+});

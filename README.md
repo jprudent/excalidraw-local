@@ -46,11 +46,20 @@ $ npm run build   # writes app/dist/
 
 $ npx playwright install --with-deps chromium
 $ npm run test:e2e
+
+$ npm run test:firefox-headless   # needs firefox in PATH
 ```
 
 Requires Node.js 20 or newer. The Playwright test serves the built app, checks
 that the editor renders, draws a rectangle, verifies the scene is persisted in
 `localStorage`, and fails on any request outside the local origin.
+
+`test:firefox-headless` drives the system Firefox instead of Playwright's
+bundled browser (which cannot run on NixOS). It checks the number-row tool
+shortcuts on a simulated AZERTY layout: the physical keys report `é`, `"`, ...
+as `event.key`, so `app/src/digit-shortcuts.js` rewrites them from `event.code`.
+Shift+digit stays reserved for Excalidraw's zoom-to-fit, and editable fields
+keep the layout character so `é`, `&`, ... can still be typed.
 
 CI builds the Nix package on `x86_64-linux` and `aarch64-linux` and runs the
 render test on `x86_64-linux`. The macOS outputs are advertised but not covered

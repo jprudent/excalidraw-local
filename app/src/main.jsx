@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Excalidraw, restore, serializeAsJSON } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
+import { installDigitShortcuts } from "./digit-shortcuts.js";
 
 const STORAGE_KEY = "excalidraw-local-scene";
 
@@ -67,5 +68,7 @@ function App() {
     </div>
   );
 }
+
+installDigitShortcuts();
 
 createRoot(document.getElementById("root")).render(<App />);

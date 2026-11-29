@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>running</title>
+    <style>
+      body {
+        font: 20px monospace;
+        background: #fff;
+        color: #000;
+        margin: 8px;
+      }
+      iframe {
+        width: 1000px;
+        height: 620px;
+        border: 1px solid #888;
+      }
+      pre {
+        white-space: pre-wrap;
+      }
+      .ok {
+        color: #070;
+      }
+      .bad {
+        color: #b00;
+      }
+    </style>
+  </head>
+  <body>
+    <pre id="out">running…</pre>
+    <iframe id="app" src="/index.html"></iframe>
+    <script>
+      // Drives the real editor in a same-origin iframe and posts the result to
+      // the harness, which asserts on it. Simulates an AZERTY number row: the
+      // physical Digit keys report punctuation as `event.key`.
+      const out = document.getElementById("out");
+      const frame = document.getElementById("app");
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      const TOOL_NAME =
+        /^(Selection|Rectangle|Diamond|Ellipse|Arrow|Line|Draw|Text|Insert image|Eraser|Hand)/;
+      const label = (radio) =>
+        radio.getAttribute("aria-label") ||
+        radio.title ||
+        radio.closest("label")?.title ||
+        radio.parentElement?.textContent ||
+        "(unnamed)";
+      const tools = (doc) =>
+        [...doc.querySelectorAll('input[type="radio"]')]
+          .filter((radio) => TOOL_NAME.test(label(radio)))
+          .map((radio) => ({
+            name: label(radio),
+            checked: radio.checked,
+          }));
+      const checkedTool = (doc) => tools(doc).find((tool) => tool.checked)?.name ?? null;
+
+      frame.addEventListener("load", async () => {
+        const doc = frame.contentDocument;
+        const win = frame.contentWindow;
+        // Excalidraw's default host attaches its keydown handler to the editor
+        // container, so real key presses target the focused element inside it.
+        const container = doc.querySelector(".excalidraw-container");
+        container.focus();
+        const key = (init) =>
+          container.dispatchEvent(
+            new win.KeyboardEvent("keydown", {
+              bubbles: true,
+              cancelable: true,
+              ...init,
+            }),
+          );
+
+        const results = [];
+        const step = async (name, init) => {
+          key(init);
+          await sleep(300);
+          results.push({ name, tool: checkedTool(doc) });
+        };
+
+        await sleep(2500);
+        results.push({ name: "initial", tool: checkedTool(doc) });
+
+        // AZERTY: unshifted 2 emits "é", 3 emits '"', but codes are Digit2/3.
+        await step("after 2", { key: "é", code: "Digit2" });
+        await step("after 3", { key: '"', code: "Digit3" });
+
+        // Shift+digit is Excalidraw's zoom-to-fit; it must not change the tool.
+        await step("after shift+2", { key: "2", code: "Digit2", shiftKey: true });
+
+        // Editable fields keep the layout character so text can still be typed.
+        let typedKey;
+        {
+          const input = doc.createElement("input");
+          doc.body.append(input);
+          input.focus();
+          const capture = (event) => {
+            typedKey = event.key;
+          };
+          win.addEventListener("keydown", capture, true);
+          input.dispatchEvent(
+            new win.KeyboardEvent("keydown", {
+              key: "é",
+              code: "Digit2",
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+          win.removeEventListener("keydown", capture, true);
+          input.remove();
+          container.focus();
+        }
+
+        const expected = {
+          initial: /^Selection$/,
+          "after 2": /^Rectangle$/,
+          "after 3": /^Diamond$/,
+          "after shift+2": /^Diamond$/,
+        };
+        const failures = results
+          .filter(({ name, tool }) => !expected[name].test(tool ?? ""))
+          .map(({ name, tool }) => `${name}: expected ${expected[name]}, got ${tool}`);
+        if (typedKey !== "é") {
+          failures.push(`editable field: expected key "é", got ${typedKey}`);
+        }
+
+        const report = {
+          pass: failures.length === 0,
+          failures,
+          results,
+          typedKey,
+          radios: tools(doc).map((tool) => tool.name),
+        };
+        out.innerHTML = [
+          ...results.map(
+            ({ name, tool }) =>
+              `<span class="${expected[name].test(tool ?? "") ? "ok" : "bad"}">${name}: ${tool}</span>`,
+          ),
+          `<span class="${report.pass ? "ok" : "bad"}">typed in input: ${typedKey}</span>`,
+          `<span class="${report.pass ? "ok" : "bad"}">${report.pass ? "PASS" : "FAIL"}</span>`,
+          ...failures.map((failure) => `<span class="bad">${failure}</span>`),
+        ].join("\n");
+        document.title = report.pass ? "PASS" : "FAIL";
+        await fetch("/__result", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(report),
+        }).catch(() => {});
+      });
+    </script>
+  </body>
+</html>
